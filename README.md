@@ -118,6 +118,3 @@ The post-interview **Interview Score** comes from a reproducible, auditable algo
 
 See **[PROJECT_NOTES.md](PROJECT_NOTES.md)** for the full architecture, data model, service breakdown, and the dated change log.
 
----
-
-*Built with [Claude Code](https://claude.com/claude-code).*
