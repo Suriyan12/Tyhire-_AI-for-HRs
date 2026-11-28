@@ -396,6 +396,30 @@ docker compose up -d
 > `### YYYY-MM-DD — <title>` then what / why / files / verification.
 > Keep entries atomic; add one whenever code, schema, infra, config, or deployment changes.
 
+### 2026-11-28 — Rename "Proctoring"/"Integrity" to "Cheating Risk" everywhere (plain English, inverted)
+- **What:** The consolidated scorecard's "Proctoring" tile showed the raw `integrity_score`
+  (100 = clean, 0 = flagged) under a jargon label HR didn't understand. Relabeled it **"Cheating
+  Risk"** and flipped the number to `100 − integrity_score`, so it reads the intuitive way: **0 = clean
+  session, 100 = many/serious red flags**. Color bands inverted accordingly (≤15 green "Low risk",
+  ≤40 amber "Some risk", else red "High risk"), plus a one-line explainer ("Higher = more red flags.
+  Advisory.") and a hover tooltip describing what the signals are.
+- **Why:** HR asked for a layman term instead of "Proctoring". "Cheating Risk" is self-explanatory,
+  and high = bad matches intuition (the old integrity score read backwards — a low number was the
+  alarming one). Still advisory — the tile and tooltip say a human decides.
+- **Files (aligned across ALL surfaces, not just the tile):** scorecard tile
+  `frontend/src/app/interview/interviewer/[token]/page.tsx`; shared bands
+  `frontend/src/lib/integrityLabel.ts` (`getIntegrityScoreBand`/`INTEGRITY_SCORE_BANDS` → new
+  `getCheatingRiskBand`/`CHEATING_RISK_BANDS` + `cheatingRiskFromIntegrity`, inverse bands); HR pages
+  `review/page.tsx`, `review/[sessionId]/page.tsx`, `candidates/[candidateId]/page.tsx`,
+  `jobs/[jobId]/compare/page.tsx`; and the backend PDF/email/Decision-Summary in
+  `backend/app/services/consolidated_report.py` ("Proctoring Integrity"/"Integrity score" →
+  "Cheating Risk", number flipped). The stored `integrity_score` field is unchanged — only the
+  human-facing display is inverted and relabeled. (The live raw-signal feed tab is still named
+  "Live Proctoring Signal Feed" — it's an event stream, not a score; left as-is.)
+- **Verification:** frontend recompiles clean; HR review queue renders "High risk — review required"
+  for a flagged session (integrity 0 → risk 100) and "Low risk — no concerns" for a clean one
+  (integrity high → risk low). Backend report imports clean. Logic: risk = 100 − integrity_score.
+
 ### 2026-11-28 — Job form: explain the "Require desktop probe" setting so HR doesn't strand candidates
 - **What:** The job form's "Desktop integrity monitor → Require the desktop probe" checkbox had no
   explanation. A job created with it ON silently blocks every candidate on that role at the
