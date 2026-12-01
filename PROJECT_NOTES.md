@@ -396,6 +396,54 @@ docker compose up -d
 > `### YYYY-MM-DD — <title>` then what / why / files / verification.
 > Keep entries atomic; add one whenever code, schema, infra, config, or deployment changes.
 
+### 2026-12-01 — Interviewer can "ask my own question" with live scoring (AI-derived expected concepts)
+- **What:** Live answer evaluation + per-question rating were tied to the `activeQuestion`, which
+  could only be set by clicking an AI-suggested question — so an interviewer's OWN (improvised)
+  question got no live accuracy score (it fell to the evaluator's free-form mode). Added an "Ask your
+  own question" input to the interviewer's question-bank tab: typing a question and hitting
+  "+ Ask & activate" makes it the active question (added to the top of the bank), so live evaluation
+  and rating work for it. In the background it calls a new endpoint to derive the question's expected
+  concepts, so the live score is as sharp as a suggested question's. (The FINAL post-interview score
+  already covered own questions — `interview_scorer` reads the whole transcript — so this only closes
+  the LIVE gap.)
+- **Files:** `backend/app/services/answer_evaluator.py` (`derive_expected_concepts` + tool),
+  `backend/app/schemas/interview.py` (`QuestionConceptsRequest`, validated),
+  `backend/app/api/v1/interviews.py` (`POST /{id}/question-concepts`, `require_interviewer_token`),
+  `frontend/src/app/interview/interviewer/[token]/page.tsx` (input + `askOwnQuestion` handler).
+- **Verification:** backend imports clean; live endpoint test returned sensible concepts for a real
+  question (`["Process isolation", "Thread sharing", ...]`); unauthenticated call → 422. Full UI
+  click-through is manual QA (needs a live call).
+
+### 2026-12-01 — Proctoring: detect "voice without lip movement" (double-voice / lip-sync, implements second_voice)
+- **What:** The `second_voice` signal type existed but nothing ever emitted it. Implemented it with a
+  cross-modal check on the candidate side: compare mic voice-activity against the face model's
+  mouth-openness. When the mic carries sustained voice (>= `VOICE_RATIO_MIN` of a 2s window above an
+  RMS floor) while the candidate's mouth stays shut (`jawOpen` <= `MOUTH_MOVING_MAX` the whole
+  window), and that holds across two detection frames (~2.8s), it emits `second_voice` with weight 8
+  and meta `{reason, voice_active_ratio, max_mouth_open, gaze_off_screen}`. Catches a second person
+  answering off-screen or audio piped in while the candidate's lips don't match.
+- **Gaze corroboration (false-positive guard):** it only flags when the candidate is ALSO looking
+  away/off-screen during the window. Someone being fed answers looks away/down to listen or read;
+  innocent background noise (a TV, the next room) happens while the candidate stays engaged with the
+  screen, so that case is deliberately NOT flagged. Uses `gazeOffScreen` from the same detection frame.
+- **Toasts:** the candidate gets a transient amber toast ("another voice detected while you were
+  looking away - make sure you're alone") - a deterrent and a fair chance for an innocent candidate to
+  fix a noisy room. The interviewer gets the existing critical-signal toast automatically (`second_voice`
+  is already in `CRITICAL_SIGNAL_TYPES` → "Second voice detected"); it just never fired before.
+- **How:** Reuses infra already on the page - the MediaPipe FaceLandmarker (already running for gaze;
+  now also reads the `jawOpen` blendshape) and the proctoring mic stream (a new Web Audio AnalyserNode
+  measures RMS loudness). No new model, no server cost, runs in-browser. A muted mic yields silence so
+  a muted candidate never trips it; no face in frame resets it rather than flagging blindly. `pushSignal`
+  gained an optional `weight` (most frontend signals leave it default 1; this strong one sends 8).
+- **Why:** HR asked to catch candidates being fed answers / lip-syncing. True speaker diarization and
+  deepfake-grade lip-sync are heavier/research-grade; this cross-modal heuristic is the practical 80/20.
+- **Files:** `frontend/src/lib/faceDetection.ts` (expose `mouthOpen` from `jawOpen`),
+  `frontend/src/app/interview/[token]/page.tsx` (voice meter + combine logic + weighted `second_voice`).
+  Thresholds are named constants at the top of the candidate page - CALIBRATE on real interviews
+  (soft/low-movement talkers are the main false-positive risk).
+- **Verification:** frontend recompiles clean (TS type-checks). Live behavior (flag fires on the real
+  scenario, no false flags on a normal talker) is manual QA - needs a camera+mic call to exercise.
+
 ### 2026-12-01 — Docs: plain-English "Candidate Scoring Guide" for HR (web + PDF)
 - **What:** Added an HR-facing explainer of how the four scorecard read-outs are produced — AI Fit
   (Resume), Interview Score (with the two-pass Knowledge/Articulation walkthrough, the fixed-math
