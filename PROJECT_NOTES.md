@@ -396,6 +396,67 @@ docker compose up -d
 > `### YYYY-MM-DD — <title>` then what / why / files / verification.
 > Keep entries atomic; add one whenever code, schema, infra, config, or deployment changes.
 
+### 2026-12-02 — Interviewer alert toasts: accurate per-signal header (not always "External tool detected")
+- **What:** The live interviewer panel already raised a red toast over the call for critical signals
+  (incl. `second_voice` / `second_face`, polled from `live-signals` every 3s), but every toast used
+  the hardcoded header "External tool detected" — misleading for a second person or a candidate
+  glancing away. Added `toastHeader(signalType)` so the banner reads accurately: second voice/face/
+  voice-mismatch → "Possible second person"; tab switch / window blur → "Candidate navigated away";
+  sustained downward gaze / teleprompter → "Candidate looking off-screen"; external display →
+  "External display connected"; everything else keeps "External tool detected". The detail line
+  underneath (e.g. the signal's reason) was already shown.
+- **Why:** HR needs to read the alert at a glance and know WHAT it is; a second-voice alert labelled
+  "External tool detected" obscured the one signal that matters most.
+- **Files:** `frontend/src/app/interview/interviewer/[token]/page.tsx` (`toastHeader` helper; toast
+  objects now carry `signal_type`; banner header uses it).
+
+### 2026-12-02 — Generate the JD from ALL the role details, not just the title; move JD field to the bottom
+- **What:** "Suggest with AI" previously sent only the job title to `/jobs/suggest`, so the drafted
+  JD ignored the skills, experience, work mode, locations and notice period HR had entered. Now the
+  request carries the full context and the model is told to write a JD consistent with every detail.
+  Added an optional free-text "Key responsibilities & requirements" notes box. Reordered the form so
+  the JD block sits at the BOTTOM (after title → skills → level/work-mode → min-years/locations/
+  notice/salary), so HR fills the details first, then generates. Generation is gated: the button
+  refuses until title, required skills, min years experience and max notice period are filled, and
+  focuses the first missing field. Button relabelled "Generate JD from details" / "Regenerate from
+  details".
+- **Why:** A JD built from the title alone was generic and ignored the recruiter's actual
+  requirements — the details were already captured on the form but never reached the model.
+- **Files:** `backend/app/services/jd_suggestion.py` (`_format_details` + context-driven prompts),
+  `backend/app/schemas/job.py` (`JobSuggestRequest` gains requirements_notes/required_skills/level/
+  work_mode/min_years_experience/allowed_locations/max_notice_period_days),
+  `backend/app/api/v1/jobs.py` (pass the new fields through),
+  `frontend/src/components/JobForm.tsx` (notes box, reorder, gated `handleSuggest`).
+- **Verification:** Backend schema + `_format_details` dry-run assembles a correct labelled block
+  from all fields; `/jobs/new` recompiled to 200 with no error overlay. Backend auto-reloaded.
+
+### 2026-12-01 — Fix Cheating Risk saturating at 100 (integrity score flooring at 0) for normal interviews
+- **What:** Two calibration fixes in signal fusion so the integrity score (shown to HR as
+  Cheating Risk = 100 − integrity) stops reading near-max risk on honest interviews:
+  1. A cluster made up ONLY of benign-when-alone signals (`excessive_motion`, `gaze_off_screen`,
+     `sustained_downward_gaze`, `window_blur`, `devtools_open`, `screen_share_never`) no longer
+     becomes a flag, regardless of how many co-occur. The old rule only skipped when exactly ONE
+     benign type was present, so any two benign types in the same 5s window compounded into a flag.
+  2. `base_severity` now counts each signal TYPE once per cluster (its highest clamped weight)
+     instead of summing every raw event, so hundreds of `excessive_motion` events in one window
+     can't stack unbounded weight.
+- **Why:** On real data 7/10 scored sessions read Cheating Risk 100/100. Cause was noise, not
+  cheating: the candidate-side detectors fired ~773 `excessive_motion` + gaze events across
+  interviews; overlapping within the 5s window they compounded, and when a strong signal did anchor
+  a window the benign volume pushed a single flag to severity 116–138 (ceiling is 100), so every
+  flagged interview floored at 0. A flag now requires a genuinely strong signal (second voice/face,
+  tab switch, copy/paste, AI extension, location/display mismatch) and benign signals only amplify a
+  real one. The frontend still over-emits `excessive_motion` — debounce is a separate follow-up (not
+  required for correct scoring once this fix is in).
+- **Files:** `backend/app/services/integrity.py` (`fuse_signals` benign-only skip + per-type
+  `base_severity`).
+- **Verification:** Dry-ran new `fuse_signals`/`compute_integrity_score` over all stored
+  `signal_events` (read-only, nothing written). Risk distribution went from a flat 76–100 (mostly
+  100) to a sensible 0–70 spread: sessions with real second-voice/AI-extension signals rank highest,
+  noisy-but-honest ones drop to the low teens, clean ones stay ~0. Backend reloaded `integrity.py`
+  cleanly (uvicorn `--reload`), so new interviews score with the fix. Existing saved scores unchanged
+  (re-score not yet run).
+
 ### 2026-12-01 — Interviewer can "ask my own question" with live scoring (AI-derived expected concepts)
 - **What:** Live answer evaluation + per-question rating were tied to the `activeQuestion`, which
   could only be set by clicking an AI-suggested question — so an interviewer's OWN (improvised)
